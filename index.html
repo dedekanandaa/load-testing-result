@@ -162,20 +162,24 @@ td.n,th.n{text-align:right}
 <div class="card">
 <div class="scroll">
 <table>
-<tr><th>Endpoint</th><th class="n">Staging 2/dtk</th><th class="n">Live 1/dtk</th></tr>
-<tr><td><code>/product/viewed</code></td><td class="n">3,84 dtk</td><td class="n bad"><b>4,31 dtk</b></td></tr>
-<tr><td><code>/product/recommendation</code></td><td class="n bad"><b>4,21 dtk</b></td><td class="n">1,59 dtk</td></tr>
-<tr><td><code>/product/flash-sale</code></td><td class="n">3,64 dtk</td><td class="n">1,45 dtk</td></tr>
-<tr><td><code>/notification/unread</code></td><td class="n">3,55 dtk</td><td class="n">2,04 dtk</td></tr>
-<tr><td><code>/profile</code></td><td class="n">3,53 dtk</td><td class="n">1,70 dtk</td></tr>
-<tr><td><code>/news</code></td><td class="n">3,39 dtk</td><td class="n">1,38 dtk</td></tr>
-<tr><td><code>/home/check-in</code></td><td class="n">3,32 dtk</td><td class="n">1,39 dtk</td></tr>
-<tr><td><code>/videos</code></td><td class="n">3,22 dtk</td><td class="n">1,09 dtk</td></tr>
-<tr><td><code>/home/banner</code></td><td class="n">–</td><td class="n">0,73 dtk</td></tr>
+<tr><th>Endpoint</th><th class="n">Staging 1/dtk</th><th class="n">Staging 2/dtk</th><th class="n">Live 1/dtk</th></tr>
+<tr><td><code>/product/viewed</code></td><td class="n">1,60 dtk</td><td class="n bad">3,84 dtk</td><td class="n bad"><b>4,31 dtk</b></td></tr>
+<tr><td><code>/product/recommendation</code></td><td class="n">1,36 dtk</td><td class="n bad"><b>4,21 dtk</b></td><td class="n">1,59 dtk</td></tr>
+<tr><td><code>/product/flash-sale</code></td><td class="n">1,10 dtk</td><td class="n bad">3,64 dtk</td><td class="n">1,45 dtk</td></tr>
+<tr><td><code>/notification/unread</code></td><td class="n">0,96 dtk</td><td class="n bad">3,55 dtk</td><td class="n warn">2,04 dtk</td></tr>
+<tr><td><code>/profile</code></td><td class="n">0,87 dtk</td><td class="n bad">3,53 dtk</td><td class="n">1,70 dtk</td></tr>
+<tr><td><code>/news</code></td><td class="n">0,78 dtk</td><td class="n bad">3,39 dtk</td><td class="n">1,38 dtk</td></tr>
+<tr><td><code>/home/check-in</code></td><td class="n">0,75 dtk</td><td class="n bad">3,32 dtk</td><td class="n">1,39 dtk</td></tr>
+<tr><td><code>/videos</code></td><td class="n">0,76 dtk</td><td class="n bad">3,22 dtk</td><td class="n">1,09 dtk</td></tr>
+<tr><td><code>/home/banner</code></td><td class="n">0,56 dtk</td><td class="n">1,54 dtk</td><td class="n">0,73 dtk</td></tr>
+<tr><td><code>/category/featured</code></td><td class="n">0,53 dtk</td><td class="n">1,39 dtk</td><td class="n">1,14 dtk</td></tr>
+<tr><td><code>/home/pop-banner</code></td><td class="n">0,49 dtk</td><td class="n">1,59 dtk</td><td class="n">1,19 dtk</td></tr>
 </table>
 </div>
 <ul>
-<li><code>/product/viewed</code> menjadi <b>prioritas investigasi pertama</b>: lambat di live (paling tinggi) dan di staging saat beban naik. Endpoint ini juga dipanggil 2× per flow logged in.</li>
+<li><code>/product/viewed</code> menjadi <b>prioritas investigasi pertama</b>: p95 tertinggi di staging 1/dtk (1,60 dtk) dan di live (4,31 dtk), serta tetap termasuk yang tertinggi di staging 2/dtk. Endpoint ini juga dipanggil 2× per flow logged in.</li>
+<li>Saat staging naik dari 1 ke 2 user/dtk, <b>hampir semua endpoint ikut melambat ±2,4–4,4×</b>, bukan satu endpoint saja. Ini mengindikasikan tekanan pada resource bersama (mis. app server atau koneksi DB), tapi perlu dikonfirmasi dengan data monitoring tim server.</li>
+<li>Data masih ada yang kosong: p95 <code>/product</code> belum tersedia. Angka ≥ 3 dtk ditandai merah, 2–3 dtk kuning.</li>
 <li>Angka ini menunjukkan <i>kandidat</i> bottleneck, belum membuktikan root cause. Perlu dikorelasikan dengan slow query, cache hit rate, dan CPU/RAM/DB dari tim server.</li>
 </ul>
 </div>
