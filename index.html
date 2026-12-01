@@ -42,6 +42,8 @@ td.n,th.n{text-align:right}
 .flow span{background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:.82rem}
 .flow i{color:var(--mut);font-style:normal}
 .flow .wait{border-style:dashed;color:var(--warn)}
+.wrap td,.wrap th{white-space:normal;vertical-align:top}
+.wrap table{min-width:640px}
 @media(max-width:520px){.row{grid-template-columns:90px 1fr 62px}}
 </style>
 </head>
@@ -230,6 +232,22 @@ td.n,th.n{text-align:right}
 <li>Sustained, stress, dan recovery test; catat dropped iterations dan actual arrival rate.</li>
 </ol>
 </div>
+</div>
+
+<h2>7. Improvement di sisi mobile app</h2>
+<p class="sub" style="margin-top:-4px">Optimasi backend sebaiknya dibarengi pengurangan request dari sisi aplikasi. Di alur test, user login memanggil <code>/home/check-in</code> dan <code>/profile</code> lagi saat kembali ke home, dan <code>/product/viewed</code> dipanggil 2× saat membuka app. Ini contoh request yang bisa dikurangi lewat caching dan state reuse.</p>
+<div class="card scroll wrap">
+<table>
+<tr><th>Improvement</th><th>Penjelasan</th><th>Dampak</th></tr>
+<tr><td><b>Caching data</b></td><td>Menyimpan data home, banner, kategori, profile, dan data yang tidak sering berubah agar tidak selalu meminta data baru setiap membuka halaman.</td><td>Mengurangi request ke server</td></tr>
+<tr><td><b>Request deduplication</b></td><td>Mencegah request yang sama dikirim berulang ketika beberapa komponen membutuhkan data yang sama.</td><td>Mengurangi redundant API calls</td></tr>
+<tr><td><b>Lazy loading</b></td><td>Request data hanya ketika section atau halaman benar-benar dibutuhkan atau terlihat oleh user.</td><td>Mengurangi request awal ketika membuka aplikasi</td></tr>
+<tr><td><b>Debounce &amp; throttling</b></td><td>Membatasi request yang dipicu secara cepat, misalnya search, filter, atau scroll.</td><td>Mengurangi request berulang dalam waktu singkat</td></tr>
+<tr><td><b>Cancel request</b></td><td>Membatalkan request yang sudah tidak relevan ketika user berpindah halaman.</td><td>Mengurangi request yang tidak lagi diperlukan</td></tr>
+<tr><td><b>Pagination / incremental loading</b></td><td>Mengambil data secara bertahap, bukan seluruh data sekaligus.</td><td>Mengurangi payload dan beban pemrosesan</td></tr>
+<tr><td><b>Optimasi initial API calls</b></td><td>Mengevaluasi API yang dipanggil ketika pertama kali membuka aplikasi, serta mengurangi API yang tidak benar-benar dibutuhkan pada initial load.</td><td>Mengurangi traffic burst saat user membuka aplikasi</td></tr>
+<tr><td><b>Local state management</b></td><td>Memanfaatkan data yang sudah tersedia di state aplikasi agar tidak melakukan request ulang ketika berpindah halaman.</td><td>Mengurangi frekuensi request</td></tr>
+</table>
 </div>
 
 <p class="sub" style="margin-top:28px">Angka di halaman ini bersumber dari ringkasan hasil k6 yang dibagikan. Konfirmasi ulang dengan output dan script k6 asli sebelum dipakai sebagai catatan resmi.</p>
