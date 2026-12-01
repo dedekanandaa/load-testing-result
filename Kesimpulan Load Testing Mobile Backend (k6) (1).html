@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kesimpulan Load Testing Mobile Backend (k6)</title>
+<style>
+:root{--bg:#f7f7f5;--card:#fff;--tx:#1d1d1b;--mut:#6b6b66;--bd:#e3e3de;--ac:#2563eb;--ok:#15803d;--warn:#b45309;--bad:#b91c1c;--bar:#dbe4f7;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141413;--card:#1e1e1c;--tx:#ecece8;--mut:#9a9a93;--bd:#33332f;--ac:#7aa2f7;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--bar:#2b3550;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#141413;--card:#1e1e1c;--tx:#ecece8;--mut:#9a9a93;--bd:#33332f;--ac:#7aa2f7;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--bar:#2b3550;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 16px 56px}
+h1{font-size:1.7rem;line-height:1.25;margin:0 0 6px}
+h2{font-size:1.2rem;margin:36px 0 12px}
+h3{font-size:1rem;margin:0 0 8px}
+.sub{color:var(--mut);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+ul,ol{margin:6px 0;padding-left:22px}
+li{margin:4px 0}
+code{font:0.85em ui-monospace,Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--bd);border-radius:4px;padding:1px 5px;word-break:break-all}
+.tag{display:inline-block;font-size:.75rem;padding:2px 8px;border-radius:99px;border:1px solid var(--bd);color:var(--mut)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--bd);white-space:nowrap}
+th{color:var(--mut);font-weight:600}
+td.n,th.n{text-align:right}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.kpi .card b{display:block;font-size:1.5rem;line-height:1.2}
+.kpi .card span{color:var(--mut);font-size:.85rem}
+.row{display:grid;grid-template-columns:130px 1fr 70px;gap:10px;align-items:center;margin:8px 0;font-size:.9rem}
+.track{background:var(--bar);border-radius:6px;height:18px;overflow:hidden}
+.fill{height:100%;border-radius:6px;background:var(--ac)}
+.fill.w{background:var(--warn)}.fill.b{background:var(--bad)}
+.val{text-align:right;font-variant-numeric:tabular-nums}
+.note{border-left:4px solid var(--warn);padding:10px 14px;background:var(--card);border-radius:0 8px 8px 0;margin:10px 0}
+.good{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.flow span{background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:.82rem}
+.flow i{color:var(--mut);font-style:normal}
+.flow .wait{border-style:dashed;color:var(--warn)}
+@media(max-width:520px){.row{grid-template-columns:90px 1fr 62px}}
+</style>
+</head>
+<body>
+<main>
+<span class="tag">k6 · Staging vs Live</span>
+<h1>Kesimpulan Load Testing Mobile Backend</h1>
+<p class="sub">Ringkasan skenario, hasil, dan temuan dari pengujian alur home → product page, didampingi tim server untuk memantau beban server.</p>
+
+<div class="card">
+<h3>Kesimpulan singkat</h3>
+<ul>
+<li>Pada beban 1 user/detik, <b>staging (sudah ada optimasi cache dan indexing) lebih cepat dari live</b>: p95 sekitar <b>1,02 dtk</b> vs <b>2,36 dtk</b> (live ±2,3× lebih lambat).</li>
+<li>Saat beban staging dinaikkan ke 2 user/detik, <b>p95 naik menjadi 3,65 dtk</b> dan VU yang dibutuhkan melonjak dari 12 ke 46. Performa mulai menurun seiring beban naik.</li>
+<li>Test live <b>dihentikan di detik ke-49</b> karena beban server tinggi, jadi hasilnya belum bisa dipakai sebagai angka kapasitas live.</li>
+<li>Test ini baru <b>baseline</b>. Belum cukup untuk menyatakan server siap menghadapi <b>broadcast</b> (banyak user membuka app hampir bersamaan).</li>
+</ul>
+</div>
+
+<h2>1. Skenario pengujian</h2>
+<div class="card">
+<ul>
+<li>Setiap detik ada <b>1 user baru</b> yang membuka mobile home page (di test lain 2 user/detik). Ini <i>arrival rate</i>, bukan 1 user concurrent.</li>
+<li><b>10%</b> kemungkinan user adalah guest, dengan API yang di-hit lebih sedikit (hanya 6 API home).</li>
+<li>Sisanya <b>90%</b> adalah user logged in. Mereka memanggil <b>API guest yang sama</b>, lalu ditambah API khusus login, sehingga request per user lebih banyak.</li>
+<li>Staging sudah menerapkan <b>optimasi cache dan indexing</b>; live belum, sehingga perbandingan keduanya menunjukkan efek optimasi secara indikatif.</li>
+<li>Setelah <b>3–5 detik</b>, user membuka product page.</li>
+<li>Lalu <b>90%</b> user kembali ke home.</li>
+<li>Testing dilakukan <b>didampingi tim server</b> untuk memantau load server secara langsung.</li>
+</ul>
+</div>
+
+<div class="grid" style="margin-top:12px">
+<div class="card">
+<h3>API guest <span class="tag">10% guest + semua user login</span></h3>
+<ul>
+<li><code>/home/banner</code></li>
+<li><code>/news?page=1</code></li>
+<li><code>/category/featured</code></li>
+<li><code>/videos?page=1</code></li>
+<li><code>/product/recommendation</code></li>
+<li><code>/product/flash-sale?page=1&amp;limit=15</code></li>
+</ul>
+</div>
+<div class="card">
+<h3>Logged in <span class="tag">90%</span></h3>
+<p style="margin:0 0 6px;font-size:.9rem">Memanggil <b>semua API guest</b> (6 API di samping), ditambah API khusus login berikut:</p>
+<div class="flow">
+<span><code>/product/viewed</code></span><i>→</i>
+<span><code>/home/check-in</code></span><i>→</i>
+<span><code>/profile</code></span><i>→</i>
+<span><code>/notification/unread</code></span><i>→</i>
+<span><code>/home/pop-banner</code></span><i>→</i>
+<span><code>/product/viewed</code></span><i>→</i>
+<span class="wait">tunggu 3–5 dtk</span><i>→</i>
+<span><code>/product</code></span><i>→</i>
+<span>90% lanjut:</span>
+<span><code>/home/check-in</code></span><i>→</i>
+<span><code>/profile</code></span>
+</div>
+</div>
+</div>
+
+<h2>2. Hasil pengujian</h2>
+<p class="sub" style="margin-top:-4px">Staging sudah memakai optimasi cache dan indexing. Live belum.</p>
+<div class="kpi">
+<div class="card"><b class="good">1,02 dtk</b><span>p95 staging, 1 user/dtk</span></div>
+<div class="card"><b class="warn">3,65 dtk</b><span>p95 staging, 2 user/dtk</span></div>
+<div class="card"><b class="bad">2,36 dtk</b><span>p95 live, 1 user/dtk (berhenti di 49 dtk)</span></div>
+</div>
+
+<div class="card scroll" style="margin-top:12px">
+<table>
+<tr><th>Metrik</th><th class="n">Staging 1/dtk</th><th class="n">Staging 2/dtk</th><th class="n">Live 1/dtk</th></tr>
+<tr><td>Durasi</td><td class="n">±120 dtk</td><td class="n">±66 dtk</td><td class="n">49 dtk (dihentikan)</td></tr>
+<tr><td>Total HTTP request</td><td class="n">1.685</td><td class="n">1.155</td><td class="n">378</td></tr>
+<tr><td>Request rate</td><td class="n">11,23/dtk</td><td class="n">17,37/dtk</td><td class="n">7,69/dtk</td></tr>
+<tr><td>Iterasi selesai</td><td class="n">119</td><td class="n">56</td><td class="n">17</td></tr>
+<tr><td>Iterasi aktual/dtk</td><td class="n">0,793</td><td class="n">0,842</td><td class="n">0,346</td></tr>
+<tr><td>Durasi iterasi (rata-rata)</td><td class="n">8,85 dtk</td><td class="n">14,77 dtk</td><td class="n">11,27 dtk</td></tr>
+<tr><td>HTTP duration rata-rata</td><td class="n">545 ms</td><td class="n">1.679 ms</td><td class="n">920 ms</td></tr>
+<tr><td>HTTP duration median</td><td class="n">485 ms</td><td class="n">1.457 ms</td><td class="n">686 ms</td></tr>
+<tr><td>HTTP duration p90</td><td class="n">817 ms</td><td class="n">3.340 ms</td><td class="n">1.683 ms</td></tr>
+<tr><td><b>HTTP duration p95</b></td><td class="n"><b>1.019 ms</b></td><td class="n"><b>3.645 ms</b></td><td class="n"><b>2.357 ms</b></td></tr>
+<tr><td>HTTP duration max</td><td class="n">2.544 ms</td><td class="n">5.714 ms</td><td class="n">6.286 ms</td></tr>
+<tr><td>Peak VU</td><td class="n">12</td><td class="n">46</td><td class="n">16</td></tr>
+</table>
+</div>
+
+<div class="card" style="margin-top:12px">
+<h3>Perbandingan p95 HTTP duration</h3>
+<div class="row"><span>Staging 1/dtk</span><div class="track"><div class="fill" style="width:28%"></div></div><span class="val">1,02 dtk</span></div>
+<div class="row"><span>Live 1/dtk</span><div class="track"><div class="fill b" style="width:59%"></div></div><span class="val">2,36 dtk</span></div>
+<div class="row"><span>Staging 2/dtk</span><div class="track"><div class="fill w" style="width:91%"></div></div><span class="val">3,65 dtk</span></div>
+</div>
+
+<h2>3. Temuan utama</h2>
+<div class="grid">
+<div class="card">
+<h3>Staging vs Live (1 user/dtk)</h3>
+<ul>
+<li>Staging lebih baik di semua metrik latency.</li>
+<li>Iterasi aktual staging 0,793/dtk vs live 0,346/dtk.</li>
+<li>Ini <i>indikasi</i> bahwa optimasi cache dan indexing di staging berdampak positif, tapi bukan angka peningkatan yang pasti karena tidak ada test before-after dengan kondisi identik.</li>
+</ul>
+</div>
+<div class="card">
+<h3>Staging naik ke 2 user/dtk</h3>
+<ul>
+<li>Throughput naik (11,23 → 17,37 req/dtk).</li>
+<li>Namun p95 naik ±3,6× dan peak VU naik ±3,8×.</li>
+<li>Artinya request menumpuk: tiap flow butuh waktu lebih lama, jadi VU yang aktif bersamaan makin banyak.</li>
+</ul>
+</div>
+</div>
+
+<h3 style="margin-top:20px">p95 per endpoint</h3>
+<div class="card">
+<div class="scroll">
+<table>
+<tr><th>Endpoint</th><th class="n">Staging 2/dtk</th><th class="n">Live 1/dtk</th></tr>
+<tr><td><code>/product/viewed</code></td><td class="n">3,84 dtk</td><td class="n bad"><b>4,31 dtk</b></td></tr>
+<tr><td><code>/product/recommendation</code></td><td class="n bad"><b>4,21 dtk</b></td><td class="n">1,59 dtk</td></tr>
+<tr><td><code>/product/flash-sale</code></td><td class="n">3,64 dtk</td><td class="n">1,45 dtk</td></tr>
+<tr><td><code>/notification/unread</code></td><td class="n">3,55 dtk</td><td class="n">2,04 dtk</td></tr>
+<tr><td><code>/profile</code></td><td class="n">3,53 dtk</td><td class="n">1,70 dtk</td></tr>
+<tr><td><code>/news</code></td><td class="n">3,39 dtk</td><td class="n">1,38 dtk</td></tr>
+<tr><td><code>/home/check-in</code></td><td class="n">3,32 dtk</td><td class="n">1,39 dtk</td></tr>
+<tr><td><code>/videos</code></td><td class="n">3,22 dtk</td><td class="n">1,09 dtk</td></tr>
+<tr><td><code>/home/banner</code></td><td class="n">–</td><td class="n">0,73 dtk</td></tr>
+</table>
+</div>
+<ul>
+<li><code>/product/viewed</code> menjadi <b>prioritas investigasi pertama</b>: lambat di live (paling tinggi) dan di staging saat beban naik. Endpoint ini juga dipanggil 2× per flow logged in.</li>
+<li>Angka ini menunjukkan <i>kandidat</i> bottleneck, belum membuktikan root cause. Perlu dikorelasikan dengan slow query, cache hit rate, dan CPU/RAM/DB dari tim server.</li>
+</ul>
+</div>
+
+<h2>4. Apakah test ini mewakili traffic broadcast?</h2>
+<div class="card">
+<p style="margin-top:0">Belum sepenuhnya. Test ini memakai pola user masuk <b>stabil per detik</b>, sedangkan broadcast biasanya berupa <b>lonjakan</b>: ribuan user membuka app dalam hitungan detik.</p>
+<ul>
+<li>Request initial load (profile, notifikasi, banner, home) masuk serentak.</li>
+<li>Risiko cache miss bersamaan, antrean request, dan koneksi database penuh.</li>
+</ul>
+<p style="margin-bottom:0"><b>Kesimpulan:</b> hasil ini cukup untuk baseline dan mencari endpoint lambat, tapi <b>belum cukup untuk menyatakan server siap broadcast</b> atau menentukan kapasitas maksimum.</p>
+</div>
+
+<h2>5. Catatan metrik yang perlu diverifikasi</h2>
+<div class="note"><b><code>http_req_failed</code> vs status check.</b> Summary k6 menunjukkan <code>http_req_failed</code> 100%, padahal semua check status 200 lolos. Kontradiktif, kemungkinan karena konfigurasi script atau tagging. Jangan klaim error rate 0% sebelum ini dicek.</div>
+<div class="note"><b>Jumlah request tidak sama dengan jumlah check.</b> Staging 2/dtk: 1.155 request vs 1.107 check lolos. Live: 378 vs 365. Kemungkinan tidak semua request punya check.</div>
+<div class="note"><b>Iterasi aktual di bawah target.</b> Target 1–2 user/dtk, tapi aktual 0,35–0,84/dtk. Cek <code>dropped_iterations</code>, <code>preAllocatedVUs</code>/<code>maxVUs</code>, dan resource mesin penguji.</div>
+<div class="note"><b>Kondisi test tidak identik.</b> Durasi berbeda (120 / 66 / 49 dtk), sehingga perbandingan bersifat indikatif, bukan benchmark terkontrol.</div>
+
+<h2>6. Rekomendasi tindak lanjut</h2>
+<div class="grid">
+<div class="card">
+<h3>Backend / server</h3>
+<ol>
+<li>Investigasi <code>/product/viewed</code> (query, index, cache). Di staging pun p95-nya masih 3,84 dtk saat 2 user/dtk, jadi cek apakah cache/index sudah mencakup endpoint ini.</li>
+<li>Cek endpoint lain yang lambat: recommendation, flash-sale, notification, profile.</li>
+<li>Terapkan optimasi cache dan indexing yang sudah teruji di staging ke live, lalu ukur ulang.</li>
+<li>Review connection pool DB dan perbedaan konfigurasi staging vs live.</li>
+<li>Korelasikan lonjakan latency dengan CPU, RAM, dan DB dari monitoring tim server.</li>
+</ol>
+</div>
+<div class="card">
+<h3>Mobile app</h3>
+<ol>
+<li>Audit API yang dipanggil saat app dibuka; tunda yang tidak penting untuk first render (lazy loading).</li>
+<li>Terapkan cache dengan TTL dan deduplikasi request (mis. <code>/product/viewed</code>, <code>/profile</code>, <code>/home/check-in</code> tidak perlu dipanggil berulang).</li>
+<li>Reuse data saat kembali ke home, jangan langsung refetch.</li>
+<li>Batasi retry dengan backoff agar tidak memperparah beban saat server lambat.</li>
+</ol>
+</div>
+<div class="card">
+<h3>Pengujian berikutnya</h3>
+<ol>
+<li>Ulangi staging vs live dengan script, durasi, dan generator yang sama.</li>
+<li>Ramp-up bertahap untuk mencari titik latency mulai memburuk.</li>
+<li>Burst test, contoh: 100 user/10 dtk, 500 user/30 dtk, 1.000 user/60 dtk (sebagai usulan, sesuaikan dengan jumlah audiens broadcast).</li>
+<li>Sustained, stress, dan recovery test; catat dropped iterations dan actual arrival rate.</li>
+</ol>
+</div>
+</div>
+
+<p class="sub" style="margin-top:28px">Angka di halaman ini bersumber dari ringkasan hasil k6 yang dibagikan. Konfirmasi ulang dengan output dan script k6 asli sebelum dipakai sebagai catatan resmi.</p>
+</main>
+</body>
+</html>
