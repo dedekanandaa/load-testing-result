@@ -58,6 +58,7 @@ td.n,th.n{text-align:right}
 <ul>
 <li>Pada beban 1 user/detik, <b>staging (sudah ada optimasi cache dan indexing) lebih cepat dari live</b>: p95 sekitar <b>1,02 dtk</b> vs <b>2,36 dtk</b> (live ±2,3× lebih lambat).</li>
 <li>Saat beban staging dinaikkan ke 2 user/detik, <b>p95 naik menjadi 3,65 dtk</b> dan VU yang dibutuhkan melonjak dari 12 ke 46. Performa mulai menurun seiring beban naik.</li>
+<li><b>Hampir semua endpoint ikut melambat ±2,4–4,4×</b>, termasuk yang ringan seperti <code>/home/banner</code> dan <code>/home/pop-banner</code>. Ini mengindikasikan titik jenuh pada resource bersama (app server, connection pool DB, atau CPU), bukan satu query lambat saja. Perlu dikonfirmasi dengan data monitoring tim server.</li>
 <li>Test live <b>dihentikan di detik ke-49</b> karena beban server tinggi, jadi hasilnya belum bisa dipakai sebagai angka kapasitas live.</li>
 <li>Test ini baru <b>baseline</b>. Belum cukup untuk menyatakan server siap menghadapi <b>broadcast</b> (banyak user membuka app hampir bersamaan).</li>
 </ul>
@@ -147,6 +148,7 @@ td.n,th.n{text-align:right}
 <ul>
 <li>Staging lebih baik di semua metrik latency.</li>
 <li>Iterasi aktual staging 0,793/dtk vs live 0,346/dtk.</li>
+<li>Selisih terbesar ada di <code>/product/viewed</code> (±2,7×), <code>/notification/unread</code> dan <code>/category/featured</code> (±2,1×). Sebaliknya <code>/product/recommendation</code> (±1,2×) dan <code>/product/flash-sale</code> (±1,3×) hampir sama dengan live, jadi optimasi staging kemungkinan belum merata.</li>
 <li>Ini <i>indikasi</i> bahwa optimasi cache dan indexing di staging berdampak positif, tapi bukan angka peningkatan yang pasti karena tidak ada test before-after dengan kondisi identik.</li>
 </ul>
 </div>
@@ -156,6 +158,7 @@ td.n,th.n{text-align:right}
 <li>Throughput naik (11,23 → 17,37 req/dtk).</li>
 <li>Namun p95 naik ±3,6× dan peak VU naik ±3,8×.</li>
 <li>Artinya request menumpuk: tiap flow butuh waktu lebih lama, jadi VU yang aktif bersamaan makin banyak.</li>
+<li>Endpoint ringan ikut melambat: <code>/home/banner</code> 0,56 → 1,54 dtk, <code>/home/pop-banner</code> 0,49 → 1,59 dtk, <code>/category/featured</code> 0,53 → 1,39 dtk. Pola ini mengarah ke resource bersama yang penuh, bukan hanya query lambat.</li>
 </ul>
 </div>
 </div>
@@ -207,29 +210,31 @@ td.n,th.n{text-align:right}
 <div class="card">
 <h3>Backend / server</h3>
 <ol>
-<li>Investigasi <code>/product/viewed</code> (query, index, cache). Di staging pun p95-nya masih 3,84 dtk saat 2 user/dtk, jadi cek apakah cache/index sudah mencakup endpoint ini.</li>
-<li>Cek endpoint lain yang lambat: recommendation, flash-sale, notification, profile.</li>
+<li><b>Prioritas utama:</b> cari titik jenuh saat beban naik dari 1 ke 2 user/dtk. Pantau CPU, RAM, worker/thread app server, dan connection pool DB bersama tim server, karena endpoint ringan pun ikut melambat.</li>
+<li>Investigasi <code>/product/viewed</code> (query, index, cache). Endpoint ini paling lambat di staging 1/dtk dan live; cek apakah cache/index sudah mencakup endpoint ini.</li>
+<li>Cek apakah cache dan indexing sudah mencakup <code>/product/recommendation</code> dan <code>/product/flash-sale</code> (p95 tertinggi di staging 2/dtk, tapi di 1/dtk hampir sama dengan live). Lanjutkan ke notification dan profile.</li>
 <li>Terapkan optimasi cache dan indexing yang sudah teruji di staging ke live, lalu ukur ulang.</li>
-<li>Review connection pool DB dan perbedaan konfigurasi staging vs live.</li>
-<li>Korelasikan lonjakan latency dengan CPU, RAM, dan DB dari monitoring tim server.</li>
+<li>Review perbedaan konfigurasi infrastruktur staging vs live.</li>
+<li>Korelasikan lonjakan latency dengan slow query, cache hit rate, dan metrik DB dari monitoring tim server.</li>
 </ol>
 </div>
 <div class="card">
 <h3>Mobile app</h3>
 <ol>
-<li>Audit API yang dipanggil saat app dibuka; tunda yang tidak penting untuk first render (lazy loading).</li>
-<li>Terapkan cache dengan TTL dan deduplikasi request (mis. <code>/product/viewed</code>, <code>/profile</code>, <code>/home/check-in</code> tidak perlu dipanggil berulang).</li>
+<li>Tunda section non-kritis saat initial load (lazy loading), mis. news, videos, recommendation, flash-sale, jika berada di bawah layar pertama.</li>
+<li>Dedup dan cache <code>/product/viewed</code>, <code>/profile</code>, <code>/home/check-in</code>: masing-masing dipanggil 2× per user login, dan <code>/product/viewed</code> paling lambat. Untuk <code>/product/viewed</code>, konfirmasi dulu apakah kedua panggilan mengembalikan data yang sama.</li>
 <li>Reuse data saat kembali ke home, jangan langsung refetch.</li>
-<li>Batasi retry dengan backoff agar tidak memperparah beban saat server lambat.</li>
+<li>Batasi retry dengan backoff agar tidak memperparah beban saat server lambat. Detail improvement ada di tabel bagian 7.</li>
 </ol>
 </div>
 <div class="card">
 <h3>Pengujian berikutnya</h3>
 <ol>
-<li>Ulangi staging vs live dengan script, durasi, dan generator yang sama.</li>
-<li>Ramp-up bertahap untuk mencari titik latency mulai memburuk.</li>
+<li>Ulangi staging vs live dengan script, durasi, dan generator yang sama. Untuk live, mulai dari rate lebih rendah (mis. 0,5 user/dtk) dan naikkan bertahap bersama tim server.</li>
+<li>Ramp-up halus di staging antara 1 dan 2 user/dtk (mis. 1,25 → 1,5 → 1,75) untuk menemukan titik latency mulai jatuh.</li>
 <li>Burst test, contoh: 100 user/10 dtk, 500 user/30 dtk, 1.000 user/60 dtk (sebagai usulan, sesuaikan dengan jumlah audiens broadcast).</li>
-<li>Sustained, stress, dan recovery test; catat dropped iterations dan actual arrival rate.</li>
+<li>Sustained, stress, dan recovery test; catat dropped iterations, actual arrival rate, dan jumlah request per iterasi (baseline ±14 request/iterasi di staging 1/dtk) untuk mengukur dampak perbaikan mobile.</li>
+<li>Lengkapi p95 <code>/product</code> yang masih kosong.</li>
 </ol>
 </div>
 </div>
